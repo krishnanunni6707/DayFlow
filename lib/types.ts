@@ -30,6 +30,24 @@ export interface UserProfile {
   updated_at: string | null;
 }
 
+export interface UserDocument {
+  id: string;
+  user_id: string;
+  file_name: string;
+  file_url: string;
+  uploaded_at: string | null;
+}
+
+export interface AttendanceRecord {
+  id: string;
+  user_id: string;
+  date: string;
+  check_in: string | null;
+  check_out: string | null;
+  status: AttendanceStatus;
+  created_at: string | null;
+}
+
 // ---------------------------------------------------------------------------
 // Activity Feed
 // ---------------------------------------------------------------------------
