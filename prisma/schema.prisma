@@ -1,7 +1,7 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
+// Dayflow HRMS — Prisma Schema
+// Matches the full shared SQL schema (all 4 modules).
+// Generator uses Prisma v7's "prisma-client" provider.
+// Connection URL is provided via prisma.config.ts → DATABASE_URL env var.
 
 generator client {
   provider = "prisma-client"
@@ -10,4 +10,168 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Enums (mirror Postgres enum types)
+// ---------------------------------------------------------------------------
+
+/// Mirrors the Postgres `user_role` enum.
+enum UserRole {
+  employee
+  admin
+
+  @@map("user_role")
+}
+
+/// Mirrors the Postgres `attendance_status` enum.
+enum AttendanceStatus {
+  present
+  absent
+  half_day
+  leave
+
+  @@map("attendance_status")
+}
+
+/// Mirrors the Postgres `leave_type` enum.
+enum LeaveType {
+  paid
+  sick
+  unpaid
+
+  @@map("leave_type")
+}
+
+/// Mirrors the Postgres `leave_status` enum.
+enum LeaveStatus {
+  pending
+  approved
+  rejected
+
+  @@map("leave_status")
+}
+
+// ---------------------------------------------------------------------------
+// Profiles — extends auth.users (Member 1)
+// ---------------------------------------------------------------------------
+
+/// User profile — auto-created by the handle_new_user Postgres trigger.
+/// Do NOT insert manually; pass employee_id, full_name, and role
+/// in Supabase signUp metadata instead.
+model Profile {
+  id String @id @db.Uuid
+
+  /// Human-readable employee identifier e.g. "EMP-001"
+  employee_id String @unique
+
+  email     String   @unique
+  full_name String?
+  role      UserRole @default(employee)
+
+  phone               String?
+  address             String?
+  job_title           String?
+  department          String?
+  date_joined         DateTime? @default(now()) @db.Date
+  profile_picture_url String?
+
+  created_at DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at DateTime? @default(now()) @db.Timestamptz(6)
+
+  // Relations to other tables
+  attendance      Attendance[]    @relation("UserAttendance")
+  leave_requests  LeaveRequest[]  @relation("UserLeaveRequests")
+  leave_reviewed  LeaveRequest[]  @relation("ReviewerLeaveRequests")
+  payroll         Payroll[]       @relation("UserPayroll")
+  payroll_updated Payroll[]       @relation("PayrollUpdatedBy")
+  documents       Document[]
+
+  @@map("profiles")
+}
+
+// ---------------------------------------------------------------------------
+// Attendance — Member 2
+// ---------------------------------------------------------------------------
+
+/// Daily attendance record. One row per (user_id, date).
+model Attendance {
+  id      String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id String           @db.Uuid
+  date    DateTime         @default(dbgenerated("current_date")) @db.Date
+  check_in  DateTime?      @db.Timestamptz(6)
+  check_out DateTime?      @db.Timestamptz(6)
+  status  AttendanceStatus @default(present)
+
+  created_at DateTime? @default(now()) @db.Timestamptz(6)
+
+  profile Profile @relation("UserAttendance", fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, date])
+  @@map("attendance")
+}
+
+// ---------------------------------------------------------------------------
+// Leave Requests — Member 3
+// ---------------------------------------------------------------------------
+
+/// Employee leave request. Admin reviews and sets status.
+model LeaveRequest {
+  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String      @db.Uuid
+  leave_type LeaveType
+  date_from  DateTime    @db.Date
+  date_to    DateTime    @db.Date
+  remarks    String?
+  status     LeaveStatus @default(pending)
+  admin_comment String?
+  reviewed_by   String?  @db.Uuid
+
+  created_at DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at DateTime? @default(now()) @db.Timestamptz(6)
+
+  profile  Profile  @relation("UserLeaveRequests",   fields: [user_id],     references: [id], onDelete: Cascade)
+  reviewer Profile? @relation("ReviewerLeaveRequests", fields: [reviewed_by], references: [id])
+
+  @@map("leave_requests")
+}
+
+// ---------------------------------------------------------------------------
+// Payroll — Member 4
+// ---------------------------------------------------------------------------
+
+/// Employee payroll record. Admin-managed.
+model Payroll {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id        String   @db.Uuid
+  base_salary    Decimal  @default(0) @db.Decimal(12, 2)
+  allowances     Decimal  @default(0) @db.Decimal(12, 2)
+  deductions     Decimal  @default(0) @db.Decimal(12, 2)
+  effective_date DateTime @default(dbgenerated("current_date")) @db.Date
+  updated_by     String?  @db.Uuid
+
+  created_at DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at DateTime? @default(now()) @db.Timestamptz(6)
+
+  profile         Profile  @relation("UserPayroll",      fields: [user_id],    references: [id], onDelete: Cascade)
+  updater         Profile? @relation("PayrollUpdatedBy", fields: [updated_by], references: [id])
+
+  @@map("payroll")
+}
+
+// ---------------------------------------------------------------------------
+// Documents — shared (file metadata; files stored in Supabase Storage)
+// ---------------------------------------------------------------------------
+
+/// Document metadata. Actual files live in Supabase Storage.
+model Document {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id     String   @db.Uuid
+  file_name   String
+  file_url    String
+  uploaded_at DateTime @default(now()) @db.Timestamptz(6)
+
+  profile Profile @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("documents")
 }
